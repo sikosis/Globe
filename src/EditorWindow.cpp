@@ -1060,13 +1060,15 @@ EditorWindow::EditorWindow(const char* documentID, const entry_ref* document,
 	fScrollView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		B_SIZE_UNLIMITED));
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
-		.Add(fMenuBar)
-		.Add(fTagToolbar)
-		.AddGroup(B_HORIZONTAL, 0)
-			.Add(fLineNumberView)
-			.Add(fScrollView)
+		.Add(fMenuBar, 0.0f)
+		.Add(fTagToolbar, 0.0f)
+		.AddGroup(B_HORIZONTAL, 0, 1.0f)
+			.SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
+				B_ALIGN_USE_FULL_HEIGHT))
+			.Add(fLineNumberView, 0.0f)
+			.Add(fScrollView, 1.0f)
 			.End()
-		.AddGroup(B_HORIZONTAL, 0)
+		.AddGroup(B_HORIZONTAL, 0, 0.0f)
 			.SetInsets(B_USE_SMALL_SPACING, 2, B_USE_SMALL_SPACING, 2)
 			.Add(fStatusView)
 		.End();
