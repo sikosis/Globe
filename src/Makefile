@@ -63,7 +63,7 @@ hpkg: $(TARGET)
 	copyattr --data -- "$(TARGET)" "$$stage/root/apps/Globe"; \
 	ln -s ../apps/Globe "$$stage/root/bin/Globe"; \
 	ln -s ../../../../apps/Globe "$$stage/root/data/deskbar/menu/Applications/Globe"; \
-	cp ../Globe-Original/LICENSE "$$stage/root/data/licenses/GPL v2"; \
+	cp ../packaging/GPL-2.0.txt "$$stage/root/data/licenses/GPL v2"; \
 	cp ../third_party/material-symbols/LICENSE "$$stage/root/data/licenses/Apache v2"; \
 	sed -e 's/@VERSION@/$(PACKAGE_VERSION)/g' \
 		-e 's/@REVISION@/$(PACKAGE_REVISION)/g' -e 's/@ARCH@/$(PACKAGE_ARCH)/g' \
