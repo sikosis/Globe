@@ -1,6 +1,7 @@
 #include "EditorWindow.h"
 
 #include "Messages.h"
+#include "RemoteTransfer.h"
 #include "SyntaxHighlighter.h"
 #include "TagTools.h"
 
@@ -8,6 +9,7 @@
 #include <AppFileInfo.h>
 #include <Application.h>
 #include <Bitmap.h>
+#include <Button.h>
 #include <Clipboard.h>
 #include <Control.h>
 #include <Directory.h>
@@ -35,6 +37,7 @@
 #include <String.h>
 #include <StringItem.h>
 #include <StringView.h>
+#include <TextControl.h>
 #include <TextView.h>
 #include <TranslationUtils.h>
 #include <View.h>
@@ -45,6 +48,7 @@
 #include <climits>
 #include <cstring>
 #include <strings.h>
+#include <sys/stat.h>
 #include <vector>
 
 namespace {
@@ -60,6 +64,37 @@ const uint32 kMessageTagLauncherAccept = 'gtla';
 const uint32 kMessageTagLauncherCancel = 'gtlc';
 const uint32 kMessageTagLauncherClosed = 'gtlx';
 const uint32 kMessageTagLauncherToggleMode = 'gtlt';
+
+
+bool
+RemoteLocationFromMessage(const BMessage& message, RemoteLocation& remote) {
+	const char* username = nullptr;
+	const char* password = nullptr;
+	const char* server = nullptr;
+	const char* location = nullptr;
+	const char* filename = nullptr;
+	if (message.FindString("username", &username) != B_OK
+		|| message.FindString("password", &password) != B_OK
+		|| message.FindString("server", &server) != B_OK
+		|| message.FindString("location", &location) != B_OK
+		|| message.FindString("filename", &filename) != B_OK) {
+		return false;
+	}
+	remote = { username, password, server, location, filename };
+	return IsValidRemoteLocation(remote);
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
+
+
+void
+AddRemoteLocation(BMessage& message, const RemoteLocation& remote) {
+	message.AddString("username", remote.username.c_str());
+	message.AddString("password", remote.password.c_str());
+	message.AddString("server", remote.server.c_str());
+	message.AddString("location", remote.location.c_str());
+	message.AddString("filename", remote.filename.c_str());
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
 
 property_info kDocumentProperties[] = {
 	{ "ID", { B_GET_PROPERTY }, { B_DIRECT_SPECIFIER },
@@ -901,6 +936,92 @@ private:
 };
 
 
+class RemoteLocationWindow : public BWindow {
+public:
+	RemoteLocationWindow(BWindow* owner, BMessenger target, uint32 command,
+		const RemoteLocation* current)
+		:
+		BWindow(BRect(0, 0, 460, 300),
+			command == kMessageRemoteLoadAccepted ? "Remote Load" : "Remote Save",
+			B_MODAL_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
+			B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS
+				| B_ASYNCHRONOUS_CONTROLS),
+		fTarget(target),
+		fCommand(command) {
+		fUsername = new BTextControl("remote username", "Username:", "", nullptr);
+		fPassword = new BTextControl("remote password", "Password:", "", nullptr);
+		fServer = new BTextControl("remote server", "Server:", "", nullptr);
+		fLocation = new BTextControl("remote location", "Location:", "", nullptr);
+		fFilename = new BTextControl("remote filename", "Filename:", "", nullptr);
+		fPassword->TextView()->HideTyping(true);
+		if (current != nullptr) {
+			fUsername->SetText(current->username.c_str());
+			fPassword->SetText(current->password.c_str());
+			fServer->SetText(current->server.c_str());
+			fLocation->SetText(current->location.c_str());
+			fFilename->SetText(current->filename.c_str());
+		}
+
+		BButton* cancel = new BButton("Cancel", new BMessage(B_QUIT_REQUESTED));
+		BButton* accept = new BButton(
+			command == kMessageRemoteLoadAccepted ? "Load" : "Save",
+			new BMessage(command));
+		accept->MakeDefault(true);
+		BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
+			.SetInsets(B_USE_WINDOW_SPACING)
+			.Add(fUsername)
+			.Add(fPassword)
+			.Add(fServer)
+			.Add(fLocation)
+			.Add(fFilename)
+			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+				.AddGlue()
+				.Add(cancel)
+				.Add(accept)
+			.End();
+
+		BRect ownerFrame = owner->Frame();
+		MoveTo(ownerFrame.left + (ownerFrame.Width() - Frame().Width()) / 2.0f,
+			ownerFrame.top + (ownerFrame.Height() - Frame().Height()) / 2.0f);
+		AddToSubset(owner);
+		fUsername->MakeFocus(true);
+		Show();
+	}
+	//---------------------------------------------------------------------------------------------------------------------------------//
+
+
+	void MessageReceived(BMessage* message) override {
+		if (message->what == fCommand) {
+			RemoteLocation remote { fUsername->Text(), fPassword->Text(),
+				fServer->Text(), fLocation->Text(), fFilename->Text() };
+			if (!IsValidRemoteLocation(remote)) {
+				(new BAlert("Remote location",
+					"Enter a username, server, and filename. Fields cannot contain line breaks.",
+					"OK", nullptr, nullptr, B_WIDTH_AS_USUAL,
+					B_WARNING_ALERT))->Go();
+				return;
+			}
+			BMessage accepted(fCommand);
+			AddRemoteLocation(accepted, remote);
+			fTarget.SendMessage(&accepted);
+			PostMessage(B_QUIT_REQUESTED);
+			return;
+		}
+		BWindow::MessageReceived(message);
+	}
+	//---------------------------------------------------------------------------------------------------------------------------------//
+
+private:
+	BMessenger fTarget;
+	uint32 fCommand;
+	BTextControl* fUsername;
+	BTextControl* fPassword;
+	BTextControl* fServer;
+	BTextControl* fLocation;
+	BTextControl* fFilename;
+};
+
+
 void
 ShowFileError(const char* operation, const char* path, status_t error) {
 	BString message(operation);
@@ -960,6 +1081,7 @@ EditorWindow::EditorWindow(const char* documentID, const entry_ref* document,
 	fDocumentID(documentID),
 	fInitialDocumentStatus(B_OK),
 	fHasDocument(false),
+	fHasRemoteDocument(false),
 	fModified(false),
 	fReadOnly(readOnly || automationSession != 0),
 	fPresentation(presentation || automationSession != 0),
@@ -970,10 +1092,14 @@ EditorWindow::EditorWindow(const char* documentID, const entry_ref* document,
 	BMenu* fileMenu = new BMenu("File");
 	fileMenu->AddItem(new BMenuItem("New", new BMessage(kMessageNewDocument), 'N'));
 	fileMenu->AddItem(new BMenuItem("Open…", new BMessage(kMessageOpenDocument), 'O'));
+	fileMenu->AddItem(new BMenuItem("Remote Load…",
+		new BMessage(kMessageRemoteLoad)));
 	fileMenu->AddSeparatorItem();
 	fileMenu->AddItem(new BMenuItem("Save", new BMessage(kMessageSaveDocument), 'S'));
-	fileMenu->AddItem(new BMenuItem("Save as…",
+	fileMenu->AddItem(new BMenuItem("Save as Local…",
 		new BMessage(kMessageSaveDocumentAs), 'S', B_SHIFT_KEY));
+	fileMenu->AddItem(new BMenuItem("Remote Save…",
+		new BMessage(kMessageRemoteSave)));
 	fileMenu->AddSeparatorItem();
 	fileMenu->AddItem(new BMenuItem("About Globe…",
 		new BMessage(B_ABOUT_REQUESTED)));
@@ -1116,6 +1242,8 @@ EditorWindow::EditorWindow(const char* documentID, const entry_ref* document,
 
 
 EditorWindow::~EditorWindow() {
+	std::fill(fRemoteDocument.password.begin(),
+		fRemoteDocument.password.end(), '\0');
 	if (fTagLauncher != nullptr && fTagLauncher->Lock()) {
 		static_cast<TagLauncherWindow*>(fTagLauncher)
 			->SuppressCloseNotification();
@@ -1210,6 +1338,47 @@ EditorWindow::OpenDocument(const entry_ref& document) {
 //---------------------------------------------------------------------------------------------------------------------------------//
 
 
+status_t
+EditorWindow::OpenRemoteDocument(const RemoteLocation& remote) {
+	status_t error = _CreateRemoteWorkingDocument(remote.filename.c_str());
+	if (error != B_OK)
+		return error;
+
+	BPath localPath(&fDocument);
+	std::string details;
+	int transferError = DownloadRemoteFile(remote, localPath.Path(), details);
+	if (transferError != 0) {
+		BString message("Could not download the remote file");
+		if (!details.empty())
+			message << ":\n\n" << details.c_str();
+		else
+			message << ": " << strerror(transferError);
+		(new BAlert("Remote Load", message.String(), "OK", nullptr, nullptr,
+			B_WIDTH_AS_USUAL, B_STOP_ALERT))->Go();
+		fHasDocument = false;
+		_UpdateTitle();
+		_UpdateStatus();
+		return static_cast<status_t>(transferError);
+	}
+
+	entry_ref document;
+	error = get_ref_for_path(localPath.Path(), &document);
+	if (error != B_OK)
+		return error;
+	error = OpenDocument(document);
+	if (error != B_OK)
+		return error;
+	std::fill(fRemoteDocument.password.begin(),
+		fRemoteDocument.password.end(), '\0');
+	fRemoteDocument = remote;
+	fHasRemoteDocument = true;
+	_UpdateTitle();
+	_UpdateStatus();
+	return B_OK;
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
+
+
 void
 EditorWindow::SetAutomationSession(int64 session) {
 	fAutomationSession = session;
@@ -1269,10 +1438,54 @@ EditorWindow::MessageReceived(BMessage* message) {
 		case kMessageOpenDocument:
 			_ShowOpenPanel();
 			break;
+		case kMessageRemoteLoad:
+			_ShowRemotePanel(false);
+			break;
+		case kMessageRemoteSave:
+			_ShowRemotePanel(true);
+			break;
+		case kMessageRemoteSaveAccepted:
+		{
+			RemoteLocation remote;
+			if (!RemoteLocationFromMessage(*message, remote))
+				break;
+			if (!fHasDocument) {
+				status_t error
+					= _CreateRemoteWorkingDocument(remote.filename.c_str());
+				if (error != B_OK) {
+					ShowFileError("Creating the local working copy",
+						remote.filename.c_str(), error);
+					break;
+				}
+			}
+			RemoteLocation previousRemote = fRemoteDocument;
+			bool previouslyRemote = fHasRemoteDocument;
+			std::fill(fRemoteDocument.password.begin(),
+				fRemoteDocument.password.end(), '\0');
+			fRemoteDocument = remote;
+			fHasRemoteDocument = true;
+			_SetModified(true);
+			status_t error = _SaveDocument();
+			if (error != B_OK) {
+				std::fill(fRemoteDocument.password.begin(),
+					fRemoteDocument.password.end(), '\0');
+				fRemoteDocument = previousRemote;
+				fHasRemoteDocument = previouslyRemote;
+				if (error != B_CANCELED)
+					ShowFileError("Uploading", remote.filename.c_str(), error);
+			} else {
+				std::fill(previousRemote.password.begin(),
+					previousRemote.password.end(), '\0');
+			}
+			std::fill(remote.password.begin(), remote.password.end(), '\0');
+			_UpdateTitle();
+			_UpdateStatus();
+			break;
+		}
 		case kMessageSaveDocument:
 			if (fHasDocument) {
 				status_t error = _SaveDocument();
-				if (error != B_OK)
+				if (error != B_OK && error != B_CANCELED)
 					ShowFileError("Saving", fDocument.name, error);
 			} else
 				_ShowSavePanel();
@@ -1291,6 +1504,12 @@ EditorWindow::MessageReceived(BMessage* message) {
 					ShowFileError("Saving", name, error);
 					fPendingAction = PendingAction::None;
 				} else {
+					fHasRemoteDocument = false;
+					std::fill(fRemoteDocument.password.begin(),
+						fRemoteDocument.password.end(), '\0');
+					fRemoteDocument = RemoteLocation();
+					_UpdateTitle();
+					_UpdateStatus();
 					PendingAction action = fPendingAction;
 					fPendingAction = PendingAction::None;
 					if (action == PendingAction::Close)
@@ -1498,7 +1717,8 @@ EditorWindow::QuitRequested() {
 			}
 			status_t error = _SaveDocument();
 			if (error != B_OK) {
-				ShowFileError("Saving", fDocument.name, error);
+				if (error != B_CANCELED)
+					ShowFileError("Saving", fDocument.name, error);
 				return false;
 			}
 		}
@@ -1644,6 +1864,12 @@ EditorWindow::_SaveDocument() {
 	if (written != expected)
 		return B_IO_ERROR;
 
+	if (fHasRemoteDocument) {
+		error = _UploadRemoteDocument();
+		if (error != B_OK)
+			return error;
+	}
+
 	_SetModified(false);
 	return B_OK;
 }
@@ -1684,6 +1910,68 @@ EditorWindow::_SaveDocumentAs(const entry_ref& directory, const char* name) {
 //---------------------------------------------------------------------------------------------------------------------------------//
 
 
+status_t
+EditorWindow::_CreateRemoteWorkingDocument(const char* name) {
+	if (name == nullptr || name[0] == '\0' || strchr(name, '/') != nullptr)
+		return B_BAD_VALUE;
+
+	BPath path;
+	status_t error = find_directory(B_USER_CACHE_DIRECTORY, &path, true);
+	if (error != B_OK)
+		return error;
+	const char* directories[] = { "Globe", "remote", fDocumentID.String() };
+	for (const char* directory : directories) {
+		error = path.Append(directory);
+		if (error != B_OK)
+			return error;
+		error = create_directory(path.Path(), 0700);
+		if (error != B_OK && error != B_FILE_EXISTS)
+			return error;
+	}
+	error = path.Append(name);
+	if (error != B_OK)
+		return error;
+
+	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE);
+	error = file.InitCheck();
+	if (error != B_OK)
+		return error;
+	if (chmod(path.Path(), 0600) != 0)
+		return errno;
+	entry_ref document;
+	error = get_ref_for_path(path.Path(), &document);
+	if (error == B_OK)
+		_SetDocument(document);
+	return error;
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
+
+
+status_t
+EditorWindow::_UploadRemoteDocument() {
+	BPath localPath(&fDocument);
+	status_t error = localPath.InitCheck();
+	if (error != B_OK)
+		return error;
+
+	std::string details;
+	int transferError = UploadRemoteFile(fRemoteDocument, localPath.Path(),
+		details);
+	if (transferError != 0) {
+		BString message("Could not upload the remote file");
+		if (!details.empty())
+			message << ":\n\n" << details.c_str();
+		else
+			message << ": " << strerror(transferError);
+		(new BAlert("Remote Save", message.String(), "OK", nullptr, nullptr,
+			B_WIDTH_AS_USUAL, B_STOP_ALERT))->Go();
+		return B_CANCELED;
+	}
+	return B_OK;
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
+
+
 void
 EditorWindow::_ShowOpenPanel() {
 	if (!fOpenPanel->IsShowing())
@@ -1696,8 +1984,31 @@ void
 EditorWindow::_ShowSavePanel() {
 	if (fHasDocument)
 		fSavePanel->SetSaveText(fDocument.name);
+	if (fHasRemoteDocument) {
+		BPath home;
+		if (find_directory(B_USER_DIRECTORY, &home) == B_OK)
+			fSavePanel->SetPanelDirectory(home.Path());
+	}
 	if (!fSavePanel->IsShowing())
 		fSavePanel->Show();
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
+
+
+void
+EditorWindow::_ShowRemotePanel(bool save) {
+	RemoteLocation defaults;
+	const RemoteLocation* current = nullptr;
+	if (fHasRemoteDocument)
+		current = &fRemoteDocument;
+	else if (save && fHasDocument) {
+		defaults.filename = fDocument.name;
+		current = &defaults;
+	}
+	BMessenger target = save ? BMessenger(this) : BMessenger(be_app);
+	new RemoteLocationWindow(this, target,
+		save ? kMessageRemoteSaveAccepted : kMessageRemoteLoadAccepted,
+		current);
 }
 //---------------------------------------------------------------------------------------------------------------------------------//
 
@@ -1843,7 +2154,8 @@ EditorWindow::_Preview(PendingAction action) {
 	if (fModified) {
 		status_t error = _SaveDocument();
 		if (error != B_OK) {
-			ShowFileError("Saving", fDocument.name, error);
+			if (error != B_CANCELED)
+				ShowFileError("Saving", fDocument.name, error);
 			return;
 		}
 	}
@@ -1987,7 +2299,10 @@ EditorWindow::_UpdateStatus() {
 	BString status;
 	status << "Line " << line + 1 << " of " << fTextView->CountLines()
 		<< ", Column " << column << "   •   "
-		<< _FileTypeLabel() << "   •   "
+		<< _FileTypeLabel();
+	if (fHasRemoteDocument)
+		status << "   •   SFTP";
+	status << "   •   "
 		<< (fModified ? "Modified" : "Saved");
 	if (selectionStart != selectionEnd) {
 		BString selection;
@@ -2004,6 +2319,8 @@ EditorWindow::_UpdateStatus() {
 void
 EditorWindow::_UpdateTitle() {
 	BString title(fHasDocument ? fDocument.name : "Untitled");
+	if (fHasRemoteDocument)
+		title << " — " << fRemoteDocument.server.c_str();
 	if (fModified)
 		title << " •";
 	title << " — Globe";

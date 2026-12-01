@@ -4,6 +4,8 @@
 #include <Application.h>
 #include <Entry.h>
 
+#include "RemoteTransfer.h"
+
 class EditorWindow;
 
 class GlobeApp : public BApplication {
@@ -29,6 +31,7 @@ private:
 		int32 form) const;
 	bool _HandleScriptingMessage(BMessage* message);
 	void _OpenDocument(const entry_ref& document);
+	void _OpenRemoteDocument(const RemoteLocation& remote);
 
 	bool fOpenedDocument;
 	bool fAutomationLaunch;

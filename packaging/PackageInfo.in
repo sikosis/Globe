@@ -1,0 +1,24 @@
+name globe
+version @VERSION@-@REVISION@
+architecture @ARCH@
+summary "Native web and source editor for Haiku"
+description "Globe edits web and source files with syntax highlighting, snippets, and external previews."
+vendor "The Globe contributors"
+packager "The Globe contributors"
+copyrights {
+	"Copyright 2001–2004 Gergely Rózsahegyi"
+	"Copyright 2026 The Globe contributors"
+	"Toolbar icons copyright Google LLC"
+}
+licenses {
+	"GPL v2"
+	"Apache v2"
+}
+provides {
+	globe = @VERSION@
+	app:Globe = @VERSION@
+	cmd:Globe = @VERSION@
+}
+requires {
+	haiku
+}

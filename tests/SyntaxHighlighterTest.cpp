@@ -30,6 +30,17 @@ ExpectSpan(const std::string& text, const std::vector<SyntaxSpan>& spans,
 //---------------------------------------------------------------------------------------------------------------------------------//
 
 
+void
+ExpectNoSpan(const std::string& text, const std::vector<SyntaxSpan>& spans,
+	SyntaxKind kind, const std::string& unexpected) {
+	if (!HasSpan(text, spans, kind, unexpected))
+		return;
+	std::cerr << "Unexpected highlighted token: " << unexpected << '\n';
+	std::exit(EXIT_FAILURE);
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
+
+
 } // namespace
 
 
@@ -187,6 +198,98 @@ main() {
 	ExpectSpan(markdown, markdownSpans, SyntaxKind::String, "int main();");
 	ExpectSpan(markdown, markdownSpans, SyntaxKind::Comment,
 		"<!-- hidden note -->");
+
+	const std::string extendedMarkdown
+		= "Setext heading\n"
+		  "==============\n\n"
+		  "Another heading\n"
+		  "---\n\n"
+		  "* * *\n"
+		  "    indented code\n"
+		  "> 1. - Nested **strong and _emphasis_**\n\n"
+		  "````cpp\n"
+		  "```\n"
+		  "code remains fenced\n"
+		  "````\n\n"
+		  "<!-- first line\n"
+		  "continued --> after\n"
+		  "[guide]: https://example.com/guide \"Guide\"\n"
+		  "Read [the **guide**][guide] and ![logo][].\n"
+		  "Nested **strong and *emphasis*** but * not emphasis *.\n"
+		  "Escaped \\*marker\\*, &copy;, &#169;, and ``code with ` tick``.\n"
+		  "Visit [the site](https://example.com \"Site\").\n"
+		  "snake_case_name <https://example.com> <mail@example.com>\n"
+		  "<section class=\"note\">\n"
+		  "HTML block content\n"
+		  "</section>\n";
+	std::vector<SyntaxSpan> extendedMarkdownSpans
+		= BuildSyntaxSpans(extendedMarkdown, SyntaxLanguage::Markdown);
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Tag,
+		"Setext heading");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans,
+		SyntaxKind::Preprocessor, "==============");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Tag,
+		"Another heading");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans,
+		SyntaxKind::Preprocessor, "* * *");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::String,
+		"indented code");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans,
+		SyntaxKind::MarkupDelimiter, ">");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Keyword,
+		"1.");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Keyword,
+		"strong and _emphasis_");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Type,
+		"emphasis");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans,
+		SyntaxKind::Preprocessor, "````cpp");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::String,
+		"```");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Comment,
+		"<!-- first line");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Comment,
+		"continued -->");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Attribute,
+		"guide");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Entity,
+		"https://example.com/guide");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::String,
+		"\"Guide\"");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Attribute,
+		"the **guide**");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Keyword,
+		"guide");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Attribute,
+		"logo");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Keyword,
+		"strong and *emphasis*");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Type,
+		"emphasis");
+	ExpectNoSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Type,
+		" not emphasis ");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Entity,
+		"\\*");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Entity,
+		"&copy;");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Entity,
+		"&#169;");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::String,
+		"``code with ` tick``");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::String,
+		"\"Site\"");
+	ExpectNoSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Type,
+		"case");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Entity,
+		"<https://example.com>");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Entity,
+		"<mail@example.com>");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Tag,
+		"section");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::Attribute,
+		"class");
+	ExpectSpan(extendedMarkdown, extendedMarkdownSpans, SyntaxKind::String,
+		"\"note\"");
 
 	if (!BuildSyntaxSpans(html, SyntaxLanguage::PlainText).empty()) {
 		std::cerr << "Plain text unexpectedly produced highlighted spans\n";

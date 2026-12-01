@@ -5,7 +5,7 @@
 <h1 align="center">Globe</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v0.66-f5a623" alt="Version v0.66">
+  <img src="https://img.shields.io/badge/version-v0.68-f5a623" alt="Version v0.68">
   <img src="https://img.shields.io/badge/platform-Haiku-ffcc00" alt="Platform: Haiku">
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599c" alt="C++17">
 </p>
@@ -18,6 +18,8 @@ The current development version provides a small, dependable editor core:
 
 - native Haiku document windows;
 - new, open, save, and save-as workflows;
+- SFTP Remote Load and Remote Save workflows backed by a private local working
+  copy, plus Save as Local to detach a remote document from its server;
 - Tracker file drops onto the document window, reusing an empty window or
   opening another window when the current document is occupied;
 - multiple documents in separate windows;
@@ -61,6 +63,17 @@ Globe must be built on Haiku with the standard development tools installed:
 make
 ```
 
+Remote transfers use the `sftp` and `sshpass` commands. Both must be available
+in `PATH`. Passwords are retained only in the document window's memory and are
+passed to `sshpass` through a private pipe; they are never stored in Globe's
+settings, local working files, batch files, or process arguments.
+
+Choose **File → Remote Load…** to download a document into Globe's private
+cache. While the document is attached, the title shows its server and ordinary
+Save writes the working copy and uploads it to the same SFTP location. **Remote
+Save…** uploads the current document and attaches it to the chosen destination.
+**Save as Local…** writes a normal local copy and removes the remote attachment.
+
 Install it for the current user with:
 
 ```sh
@@ -69,6 +82,11 @@ make install
 
 The default destination is `/boot/home/config/non-packaged/bin`. Override it
 with `make install INSTALL_DIR=/another/path` when needed.
+
+Build an installable Haiku package with `make hpkg`. The package is written to
+`dist/` and includes the Globe app, its embedded artwork and toolbar icons,
+and a Deskbar Applications entry. Set `PACKAGE_REVISION=2` to build a new
+revision when the default revision already exists.
 
 The portable syntax-highlighter and tag-template tests can be run on Haiku or
 another system with a C++17 compiler:
@@ -149,7 +167,57 @@ Development is proceeding in small, testable milestones:
 - [ ] **Priority:** Expand `hey` scripting to cover selection, saving, and
   preview operations.
 - [ ] Add session restoration and the remaining original resources.
-- [ ] Package Globe as an `.hpkg`.
+- [x] Package Globe as an `.hpkg` with `make hpkg`.
+
+### Markdown roadmap
+
+Markdown work is split into independently testable stages. The first two
+stages target core CommonMark-style editing; the third adds widely used
+GitHub-flavoured extensions.
+
+#### Stage 1 — Core block syntax
+
+- [x] ATX headings, blockquotes, ordered and unordered list markers, fenced
+  code blocks, and HTML comments.
+- [x] Setext headings and thematic breaks.
+- [x] Indented code blocks and correctly matched backtick or tilde fences.
+- [x] Nested blockquotes and nested lists, including continuation lines.
+- [x] Multi-line HTML comments and HTML blocks.
+
+#### Stage 2 — Core inline syntax
+
+- [x] Basic emphasis, strong emphasis, inline code, inline links, and images.
+- [x] Correct delimiter rules for nested emphasis and strong emphasis.
+- [x] Backslash escapes and Markdown entities.
+- [x] Variable-length inline-code delimiters and embedded backticks.
+- [x] Reference-style and collapsed links and images, including definitions.
+- [x] Autolinks and inline HTML.
+
+#### Stage 3 — GitHub-flavoured Markdown
+
+- [ ] Strikethrough.
+- [ ] Task-list checkboxes.
+- [ ] Tables, including alignment markers.
+- [ ] Bare URL recognition.
+- [ ] Optional YAML front matter highlighting.
+
+#### Stage 4 — Fenced-code languages
+
+- [ ] Parse the fence information string and highlight recognised embedded
+  languages using Globe's existing HTML, PHP, C/C++, Makefile, resource, and
+  Markdown highlighters.
+- [ ] Add plain fallback styling for unknown fence languages.
+- [ ] Preserve responsive editing for large fenced blocks and incomplete
+  documents.
+
+#### Stage 5 — Editing and preview parity
+
+- [ ] Add Markdown toolbar or launcher actions for headings, links, images,
+  lists, quotes, code, and task items while preserving selected text.
+- [ ] Keep Globe highlighting and Tororu rendering aligned through shared
+  fixture documents covering every supported construct.
+- [ ] Add regression fixtures for incomplete syntax, nesting, Unicode text,
+  large documents, and cursor/scroll stability while highlighting.
 
 ## Project layout
 

@@ -126,6 +126,25 @@ GlobeApp::MessageReceived(BMessage* message) {
 		case kMessageNewDocument:
 			_CreateWindow()->Activate();
 			break;
+		case kMessageRemoteLoadAccepted:
+		{
+			const char* username = nullptr;
+			const char* password = nullptr;
+			const char* server = nullptr;
+			const char* location = nullptr;
+			const char* filename = nullptr;
+			if (message->FindString("username", &username) == B_OK
+				&& message->FindString("password", &password) == B_OK
+				&& message->FindString("server", &server) == B_OK
+				&& message->FindString("location", &location) == B_OK
+				&& message->FindString("filename", &filename) == B_OK) {
+				RemoteLocation remote { username, password, server, location,
+					filename };
+				if (IsValidRemoteLocation(remote))
+					_OpenRemoteDocument(remote);
+			}
+			break;
+		}
 		case kMessageAutomationOpen:
 		{
 			entry_ref document;
@@ -233,6 +252,37 @@ GlobeApp::_OpenDocument(const entry_ref& document) {
 
 	_CreateWindow(&document);
 	fOpenedDocument = true;
+}
+//---------------------------------------------------------------------------------------------------------------------------------//
+
+
+void
+GlobeApp::_OpenRemoteDocument(const RemoteLocation& remote) {
+	for (int32 index = 0; index < CountWindows(); ++index) {
+		EditorWindow* window = dynamic_cast<EditorWindow*>(WindowAt(index));
+		if (window == nullptr || !window->Lock())
+			continue;
+
+		bool reuseWindow = window->IsPristine();
+		if (reuseWindow) {
+			status_t error = window->OpenRemoteDocument(remote);
+			window->Activate();
+			window->Unlock();
+			if (error == B_OK)
+				fOpenedDocument = true;
+			return;
+		}
+		window->Unlock();
+	}
+
+	EditorWindow* window = _CreateWindow();
+	if (window->Lock()) {
+		status_t error = window->OpenRemoteDocument(remote);
+		window->Activate();
+		window->Unlock();
+		if (error == B_OK)
+			fOpenedDocument = true;
+	}
 }
 //---------------------------------------------------------------------------------------------------------------------------------//
 

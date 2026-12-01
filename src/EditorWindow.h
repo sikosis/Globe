@@ -6,6 +6,8 @@
 #include <String.h>
 #include <Window.h>
 
+#include "RemoteTransfer.h"
+
 class BFilePanel;
 class BMenuBar;
 class BMessageRunner;
@@ -26,6 +28,7 @@ public:
 	bool IsPristine() const;
 	status_t InitialDocumentStatus() const;
 	status_t OpenDocument(const entry_ref& document);
+	status_t OpenRemoteDocument(const RemoteLocation& remote);
 	void SetAutomationSession(int64 session);
 	int64 AutomationSession() const;
 	void MessageReceived(BMessage* message) override;
@@ -43,11 +46,14 @@ private:
 
 	status_t _SaveDocument();
 	status_t _SaveDocumentAs(const entry_ref& directory, const char* name);
+	status_t _CreateRemoteWorkingDocument(const char* name);
+	status_t _UploadRemoteDocument();
 	bool _HandleScriptingMessage(BMessage* message);
 	void _ReplyWithScrollState(BMessage* message);
 	float _VerticalScrollMaximum() const;
 	void _ShowOpenPanel();
 	void _ShowSavePanel();
+	void _ShowRemotePanel(bool save);
 	void _ApplySyntaxHighlighting();
 	void _ScheduleSyntaxHighlighting();
 	void _InsertTagTemplate(const char* tagTemplate);
@@ -78,6 +84,8 @@ private:
 	BString fDocumentID;
 	status_t fInitialDocumentStatus;
 	bool fHasDocument;
+	bool fHasRemoteDocument;
+	RemoteLocation fRemoteDocument;
 	bool fModified;
 	bool fReadOnly;
 	bool fPresentation;
